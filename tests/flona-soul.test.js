@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { aiProviders } from '../lib/ai-providers.js'
 import soulHandler from '../plugins/flona-soul-ai.js'
 import rareFeaturesHandler from '../plugins/الميزات-النادرة.js'
-import { parseLukaMediaRequest, sendLukaMediaRequest } from '../lib/luka-media.js'
+import { buildLukaBaileysPayload, handleLukaMediaChoice, parseLukaMediaRequest, sendLukaMediaRequest } from '../lib/luka-media.js'
 import {
   PERSONALITIES,
   DIALECTS,
@@ -471,22 +471,22 @@ test('أمر إزالة الصانعة يرفض رقمًا لا يطابق ال�
 
 test('لوكا تميّز طلب الأغنية بالفنان والعنوان وتطابق صيغة «جيبي لي أغنية فيروز»', () => {
   assert.deepEqual(parseLukaMediaRequest('يا لوكا جيبي لي أغنية فيروز نسم علينا الهوى'), {
-    kind: 'song', query: 'فيروز نسم علينا الهوى', count: 1,
+    kind: 'audio', query: 'فيروز نسم علينا الهوى', count: 1, source: 'auto', url: null, linkOnly: false,
   })
   assert.deepEqual(parseLukaMediaRequest('قبلها جيبي لي اغنية فيروز نسم علينا الهوى عشان انسجم'), {
-    kind: 'song', query: 'فيروز نسم علينا الهوى', count: 1,
+    kind: 'audio', query: 'فيروز نسم علينا الهوى', count: 1, source: 'auto', url: null, linkOnly: false,
   })
 })
 
 test('لوكا تميّز طلب الفيديو والصورة، وتحد الصور إلى صورتين في الطلب الواحد', () => {
   assert.deepEqual(parseLukaMediaRequest('لوكا جيبي لي فيديو عن صنعاء'), {
-    kind: 'video', query: 'صنعاء', count: 1,
+    kind: 'video', query: 'صنعاء', count: 1, source: 'auto', url: null, linkOnly: false,
   })
   assert.deepEqual(parseLukaMediaRequest('لوكا جيبي لي ٨ صور قطط من Pinterest'), {
-    kind: 'image', query: 'قطط', count: 2,
+    kind: 'image', query: 'قطط', count: 2, source: 'pinterest', url: null, linkOnly: false,
   })
   assert.deepEqual(parseLukaMediaRequest('جيبي لي ٣ صور قطط'), {
-    kind: 'image', query: 'قطط', count: 2,
+    kind: 'image', query: 'قطط', count: 2, source: 'auto', url: null, linkOnly: false,
   })
 })
 
@@ -495,60 +495,78 @@ test('لا تنفذ لوكا طلب وسائط عند مجرد ذكر صورة �
   assert.equal(parseLukaMediaRequest('جيبي لي منصور'), null)
 })
 
-test('طلب الصور الحوارية يبحث من Pinterest ويرسل النتائج المطلوبة فقط', async () => {
+test('طلب الصور يرسل الحد المطلوب من النتائج إلى محادثة الرسالة نفسها', async () => {
   const sent = []
+  const calls = []
   const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
-  const pinterestSearch = async (query, limit) => {
-    assert.equal(query, 'قطط صغيرة')
-    assert.equal(limit, 2)
-    return Array.from({ length: 5 }, (_, index) => ({
-      title: `قطة ${index + 1}`,
-      image_large_url: `https://i.pinimg.com/originals/cat-${index + 1}.jpg`,
-    }))
+  const m = { chat: 'group@g.us', sender: 'member@s.whatsapp.net' }
+  const engine = {
+    search: async options => {
+      assert.equal(options.query, 'قطط صغيرة')
+      assert.equal(options.limit, 2)
+      return Array.from({ length: 5 }, (_, index) => ({ title: `قطة ${index + 1}`, url: `https://i.pinimg.com/cat-${index + 1}.jpg`, source: 'pinterest' }))
+    },
+    retrieve: async options => {
+      calls.push(options)
+      await conn.sendMessage(options.chatId, buildLukaBaileysPayload({ kind: 'image', filePath: `/tmp/cat-${calls.length}.jpg`, mime: 'image/jpeg', caption: options.caption }))
+      return { status: 'sent', kind: 'image' }
+    },
   }
 
   await sendLukaMediaRequest({
     request: { kind: 'image', query: 'قطط صغيرة', count: 2 },
-    m: { chat: 'group@g.us' }, conn, pinterestSearch,
-    youtubeDownload: async () => { throw new Error('لا ينبغي استدعاء YouTube للصور') },
+    m, conn, engine,
   })
 
   assert.equal(sent.filter(payload => payload.image).length, 2)
   assert.ok(sent.every(payload => !payload.video && !payload.audio))
-  assert.match(sent[0].text, /Pinterest/)
+  assert.deepEqual(calls.map(call => call.url), ['https://i.pinimg.com/cat-1.jpg', 'https://i.pinimg.com/cat-2.jpg'])
+  assert.ok(calls.every(call => call.chatId === m.chat && call.mediaType === 'image'))
 })
 
-test('طلبات الفيديو والأغنية تستخدم تنزيل YouTube بالوضع الصحيح وتنظف الملف', async () => {
-  for (const [kind, expectedAudioOnly] of [['video', false], ['song', true]]) {
-    const sent = []
-    const options = []
-    let cleaned = 0
-    const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
-    await sendLukaMediaRequest({
-      request: { kind, query: 'فيروز نسم علينا الهوى', count: 1 },
-      m: { chat: 'group@g.us' }, conn,
-      pinterestSearch: async () => { throw new Error('لا ينبغي استدعاء Pinterest') },
-      youtubeDownload: async (_query, option) => {
-        options.push(option)
-        return { filePath: '/tmp/media-test', title: 'Fairuz', cleanup: async () => { cleaned += 1 } }
-      },
-    })
-    assert.equal(options[0].audioOnly, expectedAudioOnly)
-    assert.equal(cleaned, 1)
-    assert.equal(Boolean(sent.at(-1).audio), expectedAudioOnly)
-    assert.equal(Boolean(sent.at(-1).video), !expectedAudioOnly)
+test('واجهة Baileys تطابق نوع الرسالة للصور والفيديو والصوت والمستندات', () => {
+  const common = { filePath: '/tmp/media', mime: 'application/octet-stream', fileName: 'media.bin', caption: 'عنوان' }
+  assert.deepEqual(buildLukaBaileysPayload({ ...common, kind: 'image' }), { image: { url: common.filePath }, mimetype: common.mime, caption: common.caption })
+  assert.deepEqual(buildLukaBaileysPayload({ ...common, kind: 'video' }), { video: { url: common.filePath }, mimetype: common.mime, caption: common.caption })
+  assert.deepEqual(buildLukaBaileysPayload({ ...common, kind: 'audio' }), { audio: { url: common.filePath }, mimetype: common.mime, fileName: common.fileName, ptt: false })
+  assert.deepEqual(buildLukaBaileysPayload({ ...common, kind: 'document' }), { document: { url: common.filePath }, mimetype: common.mime, fileName: common.fileName, caption: common.caption })
+})
+
+test('نتائج الفيديو والصوت تعرض خيارات ثم تنزّل اختيار المرسل في المحادثة نفسها', async () => {
+  const sent = []
+  const calls = []
+  const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
+  const m = { chat: 'group@g.us', sender: 'member@s.whatsapp.net' }
+  const engine = {
+    retrieve: async options => {
+      calls.push(options)
+      if (!options.url) return { status: 'choices', results: [
+        { title: 'نتيجة 1', url: 'https://www.youtube.com/watch?v=abcdefghijk', source: 'youtube' },
+        { title: 'نتيجة 2', url: 'https://www.youtube.com/watch?v=zyxwvutsrqp', source: 'youtube' },
+      ] }
+      await conn.sendMessage(options.chatId, buildLukaBaileysPayload({ kind: options.mediaType, filePath: '/tmp/selected', mime: options.mediaType === 'audio' ? 'audio/mpeg' : 'video/mp4', fileName: 'selected', caption: '' }))
+      return { status: 'sent', kind: options.mediaType }
+    },
   }
+  await sendLukaMediaRequest({ request: { kind: 'audio', query: 'فيروز نسم علينا الهوى' }, m, conn, engine })
+  assert.match(sent.at(-1).text, /اختر رقمًا/)
+  assert.equal(await handleLukaMediaChoice({ text: '٢', m, conn, engine }), true)
+  assert.equal(calls[1].url, 'https://www.youtube.com/watch?v=zyxwvutsrqp')
+  assert.equal(calls[1].chatId, m.chat)
+  assert.equal(calls[1].mediaType, 'audio')
+  assert.ok(sent.some(payload => payload.audio))
 })
 
-test('طلب وسيط بلا اسم موضوع يسأل المستخدم ولا يستدعي أي مصدر', async () => {
+test('طلب وسيط بلا موضوع يسأل المستخدم قبل استدعاء المحرك', async () => {
   const sent = []
   const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
+  let calls = 0
+  const engine = { search: async () => { calls += 1 }, retrieve: async () => { calls += 1 } }
   await sendLukaMediaRequest({
-    request: { kind: 'song', query: '', count: 1 },
-    m: { chat: 'group@g.us' }, conn,
-    pinterestSearch: async () => { throw new Error('لم يكن يجب البحث') },
-    youtubeDownload: async () => { throw new Error('لم يكن يجب التنزيل') },
+    request: { kind: 'audio', query: '', count: 1 },
+    m: { chat: 'group@g.us' }, conn, engine,
   })
   assert.equal(sent.length, 1)
   assert.match(sent[0].text, /ما اسم الأغنية/)
+  assert.equal(calls, 0)
 })

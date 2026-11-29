@@ -1,7 +1,6 @@
 import { aiProviders } from '../lib/ai-providers.js'
 import { createChatQueue } from '../lib/ai-queue.js'
-import { downloadYoutubeBySearch } from '../lib/youtube-search-download.js'
-import { parseLukaMediaRequest, sendLukaMediaRequest } from '../lib/luka-media.js'
+import { handleLukaMediaChoice, parseLukaMediaRequest, sendLukaMediaRequest } from '../lib/luka-media.js'
 import { pinterestScraper } from './بينترست.js'
 import {
   DIALECTS,
@@ -454,6 +453,16 @@ handler.all = async function (m, ctx = {}) {
           await connection.sendMessage(m.chat, { text: 'أقدر فهم النص والصور حاليًا، لكن تحويل الصوت إلى نص غير متاح في هذه النسخة بعد.' }, { quoted: m })
           return
         }
+        let handledMediaChoice = false
+        try {
+          handledMediaChoice = await handleLukaMediaChoice({ text, m, conn: connection, pinterestSearch: pinterestScraper })
+        } catch (error) {
+          const detail = String(error?.message || 'تعذر جلب النتيجة المحددة').slice(0, 300)
+          console.error('[FLONA SOUL MEDIA CHOICE]', detail)
+          await connection.sendMessage(m.chat, { text: `❌ تعذّر جلب النتيجة التي اخترتها.\n${detail}` }, { quoted: m }).catch(() => {})
+          return
+        }
+        if (handledMediaChoice) return
         const mediaRequest = parseLukaMediaRequest(text)
         if (mediaRequest) {
           try {
@@ -462,10 +471,9 @@ handler.all = async function (m, ctx = {}) {
               m,
               conn: connection,
               pinterestSearch: pinterestScraper,
-              youtubeDownload: downloadYoutubeBySearch,
             })
           } catch (error) {
-            const label = mediaRequest.kind === 'image' ? 'الصور' : mediaRequest.kind === 'video' ? 'الفيديو' : 'الأغنية'
+            const label = mediaRequest.kind === 'image' ? 'الصور' : mediaRequest.kind === 'video' ? 'الفيديو' : mediaRequest.kind === 'document' ? 'الملف' : 'الصوت'
             const detail = String(error?.message || 'خطأ غير معروف').slice(0, 300)
             console.error('[FLONA SOUL MEDIA]', detail)
             await connection.sendMessage(m.chat, { text: `❌ تعذّر إرسال ${label}.\n${detail}` }, { quoted: m }).catch(() => {})
