@@ -36,12 +36,12 @@ test('authorized owner can repeat a message up to the requested count', async ()
   assert.match(replies.at(-1), /3 من 3 رسالة/)
 })
 
-test('default repeat interval is 500 milliseconds between messages', async () => {
+test('default repeat interval is 100 milliseconds between messages', async () => {
   const { conn, m } = setup()
   const delays = []
   const run = createRepeatMessageHandler({ wait: async ms => { delays.push(ms) } })
   await run(m, { conn, text: 'hello', command: 'تكرار_3', isROwner: true })
-  assert.deepEqual(delays, [500, 500])
+  assert.deepEqual(delays, [100, 100])
 })
 
 test('repeat command accepts 500 messages and rejects counts over 500', async () => {

@@ -1,6 +1,6 @@
 const MAX_REPEAT = 500
 const MAX_TEXT_LENGTH = 2000
-const DEFAULT_DELAY_MS = 500
+const DEFAULT_DELAY_MS = 100
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -27,7 +27,7 @@ export function createRepeatMessageHandler({ delayMs = DEFAULT_DELAY_MS, wait = 
     active = true
     let sent = 0
     try {
-      await m.reply(`⏳ بدأ إرسال الرسالة ${count} مرة، بفاصل 0.5 ثانية بين الرسائل.`)
+      await m.reply(`⏳ بدأ إرسال الرسالة ${count} مرة، بفاصل 0.1 ثانية بين الرسائل.`)
       for (let i = 0; i < count; i += 1) {
         await conn.sendMessage(m.chat, { text: body })
         sent += 1
