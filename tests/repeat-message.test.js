@@ -36,12 +36,51 @@ test('authorized owner can repeat a message up to the requested count', async ()
   assert.match(replies.at(-1), /3 من 3 رسالة/)
 })
 
-test('default repeat interval is 500 milliseconds between messages', async () => {
+test('default repeat interval is 2000 milliseconds between messages', async () => {
   const { conn, m } = setup()
   const delays = []
   const run = createRepeatMessageHandler({ wait: async ms => { delays.push(ms) } })
   await run(m, { conn, text: 'hello', command: 'تكرار_3', isROwner: true })
-  assert.deepEqual(delays, [500, 500])
+  assert.deepEqual(delays, [2000, 2000])
+})
+
+test('rate-overlimit retries with progressive backoff, then continues', async () => {
+  const { sent, replies, conn, m } = setup()
+  const delays = []
+  let calls = 0
+  conn.sendMessage = async (chat, payload) => {
+    calls += 1
+    if (calls === 1) throw new Error('rate-overlimit')
+    sent.push({ chat, payload })
+  }
+  const run = createRepeatMessageHandler({ wait: async ms => { delays.push(ms) } })
+  await run(m, { conn, text: 'hello', command: 'تكرار_1', isROwner: true })
+  assert.equal(calls, 2)
+  assert.deepEqual(delays, [5000])
+  assert.equal(sent.length, 1)
+  assert.match(replies.at(-1), /اكتمل الإرسال/)
+})
+
+test('persistent rate-overlimit stops after bounded retries', async () => {
+  const { sent, replies, conn, m } = setup()
+  const delays = []
+  let calls = 0
+  conn.sendMessage = async () => {
+    calls += 1
+    throw new Error('rate-overlimit')
+  }
+  const run = createRepeatMessageHandler({ wait: async ms => { delays.push(ms) } })
+  const originalError = console.error
+  console.error = () => {}
+  try {
+    await run(m, { conn, text: 'hello', command: 'تكرار_2', isROwner: true })
+  } finally {
+    console.error = originalError
+  }
+  assert.equal(calls, 4)
+  assert.deepEqual(delays, [5000, 10000, 20000])
+  assert.equal(sent.length, 0)
+  assert.match(replies.at(-1), /توقف الإرسال بعد 0 من 2 رسالة بسبب حد الإرسال من واتساب/)
 })
 
 test('repeat command accepts 500 messages and rejects counts over 500', async () => {
