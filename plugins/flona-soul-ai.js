@@ -2,7 +2,6 @@ import { aiProviders } from '../lib/ai-providers.js'
 import { createChatQueue } from '../lib/ai-queue.js'
 import { downloadYoutubeBySearch } from '../lib/youtube-search-download.js'
 import { parseLukaMediaRequest, sendLukaMediaRequest } from '../lib/luka-media.js'
-import { pinterestScraper } from './بينترست.js'
 import {
   DIALECTS,
   MOODS,
@@ -404,9 +403,10 @@ handler.all = async function (m, ctx = {}) {
   const text = m.text?.trim() || ''
   const mediaMessage = m.message?.imageMessage || m.message?.audioMessage || m.message?.stickerMessage
   if ((!text && !mediaMessage) || PREFIXES.test(text)) return
+  const mediaRequest = parseLukaMediaRequest(text)
   const mentioned = botIsMentioned(m, this.user, ctx.groupMetadata)
   const replied = isReplyToBot(m, this.user, ctx.groupMetadata)
-  if (!mentioned && !replied) return
+  if (!mentioned && !replied && !mediaRequest) return
 
   const messageId = m.key?.id
   if (messageId) {
@@ -454,15 +454,19 @@ handler.all = async function (m, ctx = {}) {
           await connection.sendMessage(m.chat, { text: 'أقدر فهم النص والصور حاليًا، لكن تحويل الصوت إلى نص غير متاح في هذه النسخة بعد.' }, { quoted: m })
           return
         }
-        const mediaRequest = parseLukaMediaRequest(text)
         if (mediaRequest) {
           try {
+            const mediaServices = ctx.lukaMediaServices || {}
+            let pinterestSearch = mediaServices.pinterestSearch
+            if (!pinterestSearch && mediaRequest.kind === 'image') {
+              pinterestSearch = (await import('./بينترست.js')).pinterestScraper
+            }
             await sendLukaMediaRequest({
               request: mediaRequest,
               m,
               conn: connection,
-              pinterestSearch: pinterestScraper,
-              youtubeDownload: downloadYoutubeBySearch,
+              pinterestSearch,
+              youtubeDownload: mediaServices.youtubeDownload || downloadYoutubeBySearch,
             })
           } catch (error) {
             const label = mediaRequest.kind === 'image' ? 'الصور' : mediaRequest.kind === 'video' ? 'الفيديو' : 'الأغنية'

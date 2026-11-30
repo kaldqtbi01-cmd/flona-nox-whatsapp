@@ -213,10 +213,15 @@ test('بلوقن لوكا لا يرد على الرسالة العادية دا�
   delete global.db
 })
 
-test('طلب وسائط بلا منشن أو رد إلى لوكا لا يشغل البحث ولا يرسل شيئًا', async () => {
+test('طلب وسائط واضح بلا منشن يشغّل خدمة YouTube ويرسل الوسيط', async () => {
   global.db = { data: { chats: { group1: { soulAI: { enabled: true } } } } }
-  let sent = 0
-  const conn = { user: { id: '999@s.whatsapp.net' }, sendMessage: async () => { sent += 1 } }
+  const sent = []
+  let downloadedQuery = ''
+  let cleaned = 0
+  const conn = {
+    user: { id: '999@s.whatsapp.net' },
+    sendMessage: async (_chat, payload) => { sent.push(payload) },
+  }
   await soulHandler.all.call(conn, {
     isGroup: true,
     fromMe: false,
@@ -224,9 +229,36 @@ test('طلب وسائط بلا منشن أو رد إلى لوكا لا يشغل 
     sender: '111@s.whatsapp.net',
     text: 'جيبي لي أغنية فيروز نسم علينا الهوى',
     mentionedJid: [],
+    pushName: 'عضو',
     key: { id: 'media-no-mention' },
+  }, {
+    lukaMediaServices: {
+      youtubeDownload: async (query, options) => {
+        downloadedQuery = query
+        assert.equal(options.audioOnly, true)
+        return {
+          filePath: '/tmp/luka-song.m4a', title: 'Fairuz', mimetype: 'audio/mp4',
+          cleanup: async () => { cleaned += 1 },
+        }
+      },
+    },
   })
-  assert.equal(sent, 0)
+  assert.equal(downloadedQuery, 'فيروز نسم علينا الهوى')
+  assert.equal(cleaned, 1)
+  assert.ok(sent.some(payload => payload.audio?.url === '/tmp/luka-song.m4a'))
+  delete global.db
+})
+
+test('طلب وسائط بلا اسم موضوع يطلبه حتى إن لم يذكر المستخدم لوكا', async () => {
+  global.db = { data: { chats: { group1: { soulAI: { enabled: true } } } } }
+  const sent = []
+  const conn = { user: { id: '999@s.whatsapp.net' }, sendMessage: async (_chat, payload) => { sent.push(payload) } }
+  await soulHandler.all.call(conn, {
+    isGroup: true, fromMe: false, chat: 'group1', sender: '111@s.whatsapp.net',
+    text: 'جيبي لي أغنية', mentionedJid: [], pushName: 'عضو', key: { id: 'media-no-query' },
+  })
+  assert.equal(sent.length, 1)
+  assert.match(sent[0].text, /ما اسم الأغنية/)
   delete global.db
 })
 
@@ -476,10 +508,23 @@ test('لوكا تميّز طلب الأغنية بالفنان والعنوان 
   assert.deepEqual(parseLukaMediaRequest('قبلها جيبي لي اغنية فيروز نسم علينا الهوى عشان انسجم'), {
     kind: 'song', query: 'فيروز نسم علينا الهوى', count: 1,
   })
+  assert.deepEqual(parseLukaMediaRequest('ودي أسمع أغنيه فيروز'), {
+    kind: 'song', query: 'فيروز', count: 1,
+  })
+  assert.deepEqual(parseLukaMediaRequest('ابغى الأغنية فنان يمني'), {
+    kind: 'song', query: 'فنان يمني', count: 1,
+  })
+  assert.deepEqual(parseLukaMediaRequest('أشتي أغنيه فيروز'), {
+    kind: 'song', query: 'فيروز', count: 1,
+  })
+  assert.equal(parseLukaMediaRequest('حبيبي أغنية فيروز'), null)
 })
 
 test('لوكا تميّز طلب الفيديو والصورة، وتحد الصور إلى صورتين في الطلب الواحد', () => {
   assert.deepEqual(parseLukaMediaRequest('لوكا جيبي لي فيديو عن صنعاء'), {
+    kind: 'video', query: 'صنعاء', count: 1,
+  })
+  assert.deepEqual(parseLukaMediaRequest('نزلي لي الفيديو عن صنعاء'), {
     kind: 'video', query: 'صنعاء', count: 1,
   })
   assert.deepEqual(parseLukaMediaRequest('لوكا جيبي لي ٨ صور قطط من Pinterest'), {
