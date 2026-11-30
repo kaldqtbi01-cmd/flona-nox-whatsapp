@@ -237,3 +237,51 @@ test('يفسر 429 على أنه حد استخدام أو سعة مؤقتة لا
     return true
   })
 })
+
+test('يستخدم Cloudflare FLUX عند تهيئته ويعيد الصورة دون كشف بيانات الاعتماد', async () => {
+  let request
+  const bytes = Buffer.from('cloudflare-jpeg')
+  const api = createAIProviders({
+    env: { CLOUDFLARE_ACCOUNT_ID: 'account-id', CLOUDFLARE_API_TOKEN: 'cloudflare-secret', GEMINI_API_KEY: 'gemini-secret' },
+    fetchImpl: async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) }
+      return response({ result: { image: bytes.toString('base64') }, success: true })
+    },
+  })
+
+  const result = await api.generateImage({ prompt: 'قطة تركض في حديقة' })
+
+  assert.match(request.url, /api\.cloudflare\.com\/client\/v4\/accounts\/account-id\/ai\/run\/@cf\/black-forest-labs\/flux-1-schnell/)
+  assert.equal(request.options.headers.authorization, 'Bearer cloudflare-secret')
+  assert.deepEqual(request.body, { prompt: 'قطة تركض في حديقة', steps: 4 })
+  assert.equal(result.provider, 'cloudflare')
+  assert.deepEqual(result.buffer, bytes)
+  assert.equal(result.mimeType, 'image/jpeg')
+  assert.doesNotMatch(JSON.stringify(api.status()), /cloudflare-secret|account-id/)
+})
+
+test('يفرض IMAGE_PROVIDER=gemini ويمنع طلب Cloudflare', async () => {
+  let requestUrl
+  const bytes = Buffer.from('gemini-jpeg')
+  const api = createAIProviders({
+    env: { IMAGE_PROVIDER: 'gemini', GEMINI_API_KEY: 'gemini-secret', CLOUDFLARE_ACCOUNT_ID: 'account-id', CLOUDFLARE_API_TOKEN: 'cloudflare-secret' },
+    fetchImpl: async (url) => {
+      requestUrl = url
+      return response({ steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: bytes.toString('base64') }] }] })
+    },
+  })
+
+  const result = await api.generateImage({ prompt: 'منظر جبلي' })
+  assert.match(requestUrl, /generativelanguage\.googleapis\.com/)
+  assert.equal(result.provider, 'gemini')
+})
+
+test('يرفض اختيار Cloudflare دون بيانات الحساب أو الرمز قبل الشبكة', async () => {
+  let calls = 0
+  const api = createAIProviders({
+    env: { IMAGE_PROVIDER: 'cloudflare' },
+    fetchImpl: async () => { calls += 1; return response({}) },
+  })
+  await assert.rejects(api.generateImage({ prompt: 'قطة' }), /CLOUDFLARE_ACCOUNT_ID وCLOUDFLARE_API_TOKEN/)
+  assert.equal(calls, 0)
+})

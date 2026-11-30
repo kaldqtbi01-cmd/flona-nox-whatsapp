@@ -29,6 +29,21 @@ test('أمر Nano Banana يرسل الصورة التي أعادها مزود Ge
   assert.match(sent[1].payload.caption, /Nano Banana/)
 })
 
+test('أمر الصور يرسل مخرجات Cloudflare ويذكر FLUX في التعليق', async () => {
+  const sent = []
+  const bytes = Buffer.from('cloudflare-image')
+  const conn = { sendMessage: async (_chat, payload, options) => { sent.push({ payload, options }) } }
+
+  await handler({ chat: 'group@g.us' }, {
+    conn,
+    text: 'قطة تلعب بالكرة',
+    nanoBananaGenerateImage: async () => ({ provider: 'cloudflare', buffer: bytes, mimeType: 'image/jpeg' }),
+  })
+
+  assert.deepEqual(sent[1].payload.image, bytes)
+  assert.match(sent[1].payload.caption, /Cloudflare FLUX\.1 Schnell/)
+})
+
 test('أمر Nano Banana يعرض مثالًا ولا يستدعي التوليد إذا غاب الوصف', async () => {
   const sent = []
   const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
