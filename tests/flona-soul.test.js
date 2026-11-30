@@ -249,6 +249,41 @@ test('طلب وسائط واضح بلا منشن يشغّل خدمة YouTube و�
   delete global.db
 })
 
+test('لوكا ترسل صورتين لطلب طبيعي بلا منشن عبر بحث Pinterest نفسه المستخدم في .صور', async () => {
+  global.db = { data: { chats: { 'images-group': { soulAI: { enabled: true } } } } }
+  const sent = []
+  const searches = []
+  const conn = {
+    user: { id: '999@s.whatsapp.net' },
+    sendMessage: async (_chat, payload) => { sent.push(payload) },
+  }
+  await soulHandler.all.call(conn, {
+    isGroup: true,
+    fromMe: false,
+    chat: 'images-group',
+    sender: '111@s.whatsapp.net',
+    text: 'جيبي لي صور قطط صغيرة',
+    mentionedJid: [],
+    pushName: 'عضو',
+    key: { id: 'luka-images-no-mention' },
+  }, {
+    lukaMediaServices: {
+      pinterestSearch: async (query, limit) => {
+        searches.push({ query, limit })
+        return Array.from({ length: 5 }, (_, index) => ({
+          title: `قطة ${index + 1}`,
+          image_large_url: `https://i.pinimg.com/originals/luka-cat-${index + 1}.jpg`,
+        }))
+      },
+    },
+  })
+
+  assert.deepEqual(searches, [{ query: 'قطط صغيرة hd', limit: 2 }])
+  assert.equal(sent.filter(payload => payload.image).length, 2)
+  assert.ok(sent.some(payload => /Pinterest/.test(payload.text || '')))
+  delete global.db
+})
+
 test('طلب وسائط بلا اسم موضوع يطلبه حتى إن لم يذكر المستخدم لوكا', async () => {
   global.db = { data: { chats: { group1: { soulAI: { enabled: true } } } } }
   const sent = []
@@ -544,7 +579,7 @@ test('طلب الصور الحوارية يبحث من Pinterest ويرسل ال
   const sent = []
   const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
   const pinterestSearch = async (query, limit) => {
-    assert.equal(query, 'قطط صغيرة')
+    assert.equal(query, 'قطط صغيرة hd')
     assert.equal(limit, 2)
     return Array.from({ length: 5 }, (_, index) => ({
       title: `قطة ${index + 1}`,
