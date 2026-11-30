@@ -598,26 +598,111 @@ test('طلب الصور الحوارية يبحث من Pinterest ويرسل ال
   assert.match(sent[0].text, /Pinterest/)
 })
 
-test('طلبات الفيديو والأغنية تستخدم تنزيل YouTube بالوضع الصحيح وتنظف الملف', async () => {
-  for (const [kind, expectedAudioOnly] of [['video', false], ['song', true]]) {
-    const sent = []
-    const options = []
-    let cleaned = 0
-    const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
-    await sendLukaMediaRequest({
-      request: { kind, query: 'فيروز نسم علينا الهوى', count: 1 },
-      m: { chat: 'group@g.us' }, conn,
-      pinterestSearch: async () => { throw new Error('لا ينبغي استدعاء Pinterest') },
-      youtubeDownload: async (_query, option) => {
-        options.push(option)
-        return { filePath: '/tmp/media-test', title: 'Fairuz', cleanup: async () => { cleaned += 1 } }
-      },
-    })
-    assert.equal(options[0].audioOnly, expectedAudioOnly)
-    assert.equal(cleaned, 1)
-    assert.equal(Boolean(sent.at(-1).audio), expectedAudioOnly)
-    assert.equal(Boolean(sent.at(-1).video), !expectedAudioOnly)
+test('طلب الفيديو الطبيعي بلا منشن يعرض 360p و480p و720p وينتظر اختيار صاحبه', async () => {
+  const relayed = []
+  const sent = []
+  const downloads = []
+  let cleaned = 0
+  global.db = { data: { chats: { 'group@g.us': { soulAI: { enabled: true } } } } }
+  const conn = {
+    user: { jid: '999@s.whatsapp.net' },
+    relayMessage: async (_chat, message) => { relayed.push(message) },
+    sendMessage: async (_chat, payload) => { sent.push(payload) },
   }
+  const requestMessage = {
+    isGroup: true,
+    fromMe: false,
+    chat: 'group@g.us',
+    sender: '111@s.whatsapp.net',
+    text: 'جيبي لي فيديو مناظر صنعاء',
+    mentionedJid: [],
+    pushName: 'عضو',
+    key: { id: 'video-quality-request' },
+  }
+
+  await soulHandler.all.call(conn, requestMessage, {
+    lukaMediaServices: {
+      qualityMenuBuilder: async ({ query, buttons }) => ({
+        key: { id: 'mock-quality-menu' },
+        message: {
+          viewOnceMessage: {
+            message: {
+              interactiveMessage: {
+                body: { text: `طلب الفيديو: ${query}` },
+                nativeFlowMessage: {
+                  buttons,
+                },
+              },
+            },
+          },
+        },
+              }),
+      youtubeDownload: async (...args) => {
+        downloads.push(args)
+        throw new Error('يجب ألا يبدأ التنزيل قبل اختيار الجودة')
+      },
+    },
+  })
+
+  assert.equal(relayed.length, 1)
+  const interactive = relayed[0].viewOnceMessage.message.interactiveMessage
+  const qualityButtons = interactive.nativeFlowMessage.buttons
+  const buttonParams = qualityButtons.map(button => JSON.parse(button.buttonParamsJson))
+  assert.ok(qualityButtons.every(button => button.name === 'quick_reply'))
+  assert.deepEqual(buttonParams.map(button => button.display_text), ['🎬 360p', '🎬 480p', '🎬 720p'])
+  assert.match(interactive.body.text, /مناظر صنعاء/)
+  assert.equal(downloads.length, 0)
+
+  const selectedId = buttonParams[2].id
+  await soulHandler.before.call(conn, {
+    chat: requestMessage.chat,
+    sender: '222@s.whatsapp.net',
+    text: selectedId,
+  }, {
+    conn,
+    lukaMediaServices: { youtubeDownload: async () => { throw new Error('لا ينبغي التنزيل بطلب عضو آخر') } },
+  })
+  assert.match(sent.at(-1).text, /مخصصة للشخص/)
+  assert.equal(downloads.length, 0)
+
+  await soulHandler.before.call(conn, {
+    chat: requestMessage.chat,
+    sender: requestMessage.sender,
+    text: selectedId,
+  }, {
+    conn,
+    lukaMediaServices: {
+      youtubeDownload: async (query, options) => {
+        downloads.push({ query, options })
+        return { filePath: '/tmp/luka-video.mp4', title: 'Sanaa Views', cleanup: async () => { cleaned += 1 } }
+      },
+    },
+  })
+
+  assert.deepEqual(downloads, [{ query: 'مناظر صنعاء', options: { audioOnly: false, maxHeight: 720 } }])
+  assert.equal(cleaned, 1)
+  assert.ok(sent.some(payload => payload.video?.url === '/tmp/luka-video.mp4'))
+  assert.ok(sent.some(payload => /بدقة 720p/.test(payload.text || '')))
+  delete global.db
+})
+
+test('طلب الأغنية ينزّل الصوت وينظف الملف المؤقت', async () => {
+  const sent = []
+  let options
+  let cleaned = 0
+  const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
+  await sendLukaMediaRequest({
+    request: { kind: 'song', query: 'فيروز نسم علينا الهوى', count: 1 },
+    m: { chat: 'group@g.us' }, conn,
+    pinterestSearch: async () => { throw new Error('لا ينبغي استدعاء Pinterest') },
+    youtubeDownload: async (_query, value) => {
+      options = value
+      return { filePath: '/tmp/media-test', title: 'Fairuz', cleanup: async () => { cleaned += 1 } }
+    },
+  })
+  assert.deepEqual(options, { audioOnly: true })
+  assert.equal(cleaned, 1)
+  assert.ok(sent.some(payload => payload.audio?.url === '/tmp/media-test'))
 })
 
 test('طلب وسيط بلا اسم موضوع يسأل المستخدم ولا يستدعي أي مصدر', async () => {

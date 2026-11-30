@@ -1,7 +1,7 @@
 import { aiProviders } from '../lib/ai-providers.js'
 import { createChatQueue } from '../lib/ai-queue.js'
 import { downloadYoutubeBySearch } from '../lib/youtube-search-download.js'
-import { parseLukaMediaRequest, sendLukaMediaRequest } from '../lib/luka-media.js'
+import { handleLukaVideoQualitySelection, parseLukaMediaRequest, sendLukaMediaRequest } from '../lib/luka-media.js'
 import {
   DIALECTS,
   MOODS,
@@ -397,6 +397,15 @@ handler.help = [
 ]
 handler.tags = ['soul']
 handler.group = true
+handler.before = async function (m, ctx = {}) {
+  const mediaServices = ctx.lukaMediaServices || {}
+  return handleLukaVideoQualitySelection({
+    text: m.text,
+    m,
+    conn: ctx.conn || this,
+    youtubeDownload: mediaServices.youtubeDownload || downloadYoutubeBySearch,
+  })
+}
 
 handler.all = async function (m, ctx = {}) {
   if (!m.isGroup || m.fromMe) return
@@ -467,6 +476,7 @@ handler.all = async function (m, ctx = {}) {
               conn: connection,
               pinterestSearch,
               youtubeDownload: mediaServices.youtubeDownload || downloadYoutubeBySearch,
+              qualityMenuBuilder: mediaServices.qualityMenuBuilder,
             })
           } catch (error) {
             const label = mediaRequest.kind === 'image' ? 'الصور' : mediaRequest.kind === 'video' ? 'الفيديو' : 'الأغنية'
