@@ -204,3 +204,23 @@ test('يضع Groq في تبريد بعد 429 ولا يعيد إرسال الطل
   assert.equal(calls, 1)
   assert.ok(api.status().groq.cooldownMs > 0)
 })
+
+test('يشخص رفض مفتاح Gemini بأمان دون عرض نص رد Google الخام', async () => {
+  const rawMessage = 'Expected OAuth 2 access token; private provider detail'
+  const api = createAIProviders({
+    env: { GEMINI_API_KEY: 'gemini-secret' },
+    fetchImpl: async () => response({ error: { status: 'UNAUTHENTICATED', message: rawMessage } }, 401),
+  })
+
+  await assert.rejects(api.geminiGenerateImage({ prompt: 'صورة' }), error => {
+    assert.match(error.message, /HTTP 401/)
+    assert.match(error.message, /نص مفتاح Gemini الكامل/)
+    assert.doesNotMatch(error.message, /private provider detail|gemini-secret/)
+    return true
+  })
+})
+
+test('يعطي تعليمات واضحة إذا لم يُضبط مفتاح Gemini', async () => {
+  const api = createAIProviders({ env: {}, fetchImpl: async () => response({}) })
+  await assert.rejects(api.geminiGenerateImage({ prompt: 'صورة' }), /لم يتم ضبط GEMINI_API_KEY/)
+})
