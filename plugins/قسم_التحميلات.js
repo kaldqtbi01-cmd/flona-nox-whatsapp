@@ -23,7 +23,9 @@ let handler = async (m, { conn, usedPrefix }) => {
     '🔗│ ' + usedPrefix + 'pindl <رابط من Pinterest>\n' +
     '🔗│ ' + usedPrefix + 'تنزيل_صوت <رابط YouTube>\n' +
     '🔗│ ' + usedPrefix + 'فيديو <اسم أو رابط YouTube>\n' +
-    '🔗│ ' + usedPrefix + 'اغنية <اسم أو رابط YouTube>\n\n' +
+    '🔗│ ' + usedPrefix + 'اغنية <اسم أو رابط YouTube>\n' +
+    '🔗│ ' + usedPrefix + 'فيديويوتيوب <اسم أو رابط YouTube>\n' +
+    '🔗│ ' + usedPrefix + 'صوتيوتيوب <اسم أو رابط YouTube>\n\n' +
     '🔗│ ' + usedPrefix + 'تحميل\n\n' +    
     '> 🔗 ' + botName + ' 🔗'
 

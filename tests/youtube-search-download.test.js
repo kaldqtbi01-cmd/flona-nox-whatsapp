@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import ffmpegPath from 'ffmpeg-static'
 import { downloadYoutubeBySearch } from '../lib/youtube-search-download.js'
-import mediaHandler from '../plugins/youtube-media-search.js'
+import mediaHandler, { isYoutubeAudioCommand } from '../plugins/youtube-media-search.js'
 
 test('yt-dlp search downloads the selected YouTube video locally and cleans up', async () => {
   const calls = []
@@ -101,6 +101,10 @@ test('direct YouTube links are accepted and playback commands are renamed', asyn
   assert.equal(calls[0].at(-1), 'https://youtu.be/abcdefghijk')
   assert.equal(mediaHandler.command.test('فيديو'), true)
   assert.equal(mediaHandler.command.test('اغنية'), true)
+  assert.equal(mediaHandler.command.test('فيديويوتيوب'), true)
+  assert.equal(mediaHandler.command.test('صوتيوتيوب'), true)
+  assert.equal(isYoutubeAudioCommand('صوتيوتيوب'), true)
+  assert.equal(isYoutubeAudioCommand('فيديويوتيوب'), false)
   assert.equal(mediaHandler.command.test('تشغيل'), false)
   assert.equal(mediaHandler.command.test('تشغيل_صوت'), false)
   await result.cleanup()

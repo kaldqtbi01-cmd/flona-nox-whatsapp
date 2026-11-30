@@ -1,8 +1,10 @@
 import { downloadYoutubeBySearch } from '../lib/youtube-search-download.js'
 
+export const isYoutubeAudioCommand = command => ['اغنية', 'صوتيوتيوب'].includes(String(command || '').toLowerCase())
+
 const handler = async (m, { conn, text = '', command = '' }) => {
   const query = String(text || m.quoted?.text || m.quoted?.body || '').trim()
-  const audioOnly = String(command).toLowerCase() === 'اغنية'
+  const audioOnly = isYoutubeAudioCommand(command)
   const kind = audioOnly ? 'الأغنية' : 'الفيديو'
   if (!query) {
     return m.reply(`اكتب اسم ${kind} أو رابط YouTube بعد الأمر.\nمثال: .${command || (audioOnly ? 'اغنية' : 'فيديو')} Fairuz`)
@@ -30,8 +32,10 @@ const handler = async (m, { conn, text = '', command = '' }) => {
 handler.help = [
   'فيديو <اسم أو رابط YouTube>',
   'اغنية <اسم أو رابط YouTube>',
+  'فيديويوتيوب <اسم أو رابط YouTube>',
+  'صوتيوتيوب <اسم أو رابط YouTube>',
 ]
 handler.tags = ['download']
-handler.command = /^(فيديو|اغنية)$/i
+handler.command = /^(فيديو|اغنية|فيديويوتيوب|صوتيوتيوب)$/i
 
 export default handler
