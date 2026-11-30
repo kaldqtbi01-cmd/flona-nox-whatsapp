@@ -249,15 +249,39 @@ test('يستخدم Cloudflare FLUX عند تهيئته ويعيد الصورة �
     },
   })
 
-  const result = await api.generateImage({ prompt: 'قطة تركض في حديقة' })
+  const result = await api.generateImage({ prompt: 'A cat running in a garden' })
 
   assert.match(request.url, /api\.cloudflare\.com\/client\/v4\/accounts\/account-id\/ai\/run\/@cf\/black-forest-labs\/flux-1-schnell/)
   assert.equal(request.options.headers.authorization, 'Bearer cloudflare-secret')
-  assert.deepEqual(request.body, { prompt: 'قطة تركض في حديقة', steps: 4 })
+  assert.deepEqual(request.body, { prompt: 'A cat running in a garden', steps: 4 })
   assert.equal(result.provider, 'cloudflare')
   assert.deepEqual(result.buffer, bytes)
   assert.equal(result.mimeType, 'image/jpeg')
   assert.doesNotMatch(JSON.stringify(api.status()), /cloudflare-secret|account-id/)
+})
+
+test('يترجم الوصف العربي عبر Cloudflare إلى الإنجليزية قبل إرساله إلى FLUX', async () => {
+  const calls = []
+  const bytes = Buffer.from('translated-image')
+  const api = createAIProviders({
+    env: { CLOUDFLARE_ACCOUNT_ID: 'account-id', CLOUDFLARE_API_TOKEN: 'cloudflare-secret' },
+    fetchImpl: async (url, options) => {
+      const body = JSON.parse(options.body)
+      calls.push({ url, body })
+      if (url.includes('m2m100-1.2b')) {
+        return response({ result: { translated_text: 'A cat walking in a green garden' }, success: true })
+      }
+      return response({ result: { image: bytes.toString('base64') }, success: true })
+    },
+  })
+
+  const result = await api.generateImage({ prompt: 'قطة تمشي في حديقة خضراء' })
+
+  assert.match(calls[0].url, /@cf\/meta\/m2m100-1\.2b/)
+  assert.deepEqual(calls[0].body, { text: 'قطة تمشي في حديقة خضراء', source_lang: 'ar', target_lang: 'en' })
+  assert.match(calls[1].url, /@cf\/black-forest-labs\/flux-1-schnell/)
+  assert.deepEqual(calls[1].body, { prompt: 'A cat walking in a green garden', steps: 4 })
+  assert.deepEqual(result.buffer, bytes)
 })
 
 test('يفرض IMAGE_PROVIDER=gemini ويمنع طلب Cloudflare', async () => {
