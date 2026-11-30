@@ -58,6 +58,48 @@ test('يوجه الصورة إلى Gemini', async () => {
   assert.match(calls[0].url, /\/v1beta\/models\/gemini-3\.1-flash-lite:generateContent/)
 })
 
+test('يولد Nano Banana صورة عبر مفتاح Gemini نفسه ويعيد بياناتها', async () => {
+  let request
+  const bytes = Buffer.from('fake-jpeg-bytes')
+  const api = createAIProviders({
+    env: { GEMINI_API_KEY: 'shared-gemini-key' },
+    fetchImpl: async (url, options) => {
+      request = { url, options, body: JSON.parse(options.body) }
+      return response({
+        model: 'gemini-nano-banana-2.1',
+        steps: [{ type: 'model_output', content: [{ type: 'image', mime_type: 'image/jpeg', data: bytes.toString('base64') }] }],
+      })
+    },
+  })
+
+  const result = await api.geminiGenerateImage({ prompt: 'قطة بيضاء تقرأ كتابًا' })
+
+  assert.equal(request.url, 'https://generativelanguage.googleapis.com/v1beta/interactions')
+  assert.equal(request.options.headers['x-goog-api-key'], 'shared-gemini-key')
+  assert.equal(request.options.method, 'POST')
+  assert.deepEqual(request.body, {
+    model: 'gemini-nano-banana-2.1',
+    input: 'قطة بيضاء تقرأ كتابًا',
+    response_format: { type: 'image', mime_type: 'image/jpeg', delivery: 'inline', aspect_ratio: '1:1', image_size: '1K' },
+  })
+  assert.deepEqual(result.buffer, bytes)
+  assert.equal(result.mimeType, 'image/jpeg')
+  assert.doesNotMatch(JSON.stringify(result), /shared-gemini-key/)
+})
+
+test('يرفض توليد Nano Banana دون مفتاح أو دون وصف ولا يكرر طلب الصورة', async () => {
+  let calls = 0
+  const missingKey = createAIProviders({ env: {}, fetchImpl: async () => { calls += 1; return response({}) } })
+  await assert.rejects(missingKey.geminiGenerateImage({ prompt: 'صورة' }), /HTTP 401/)
+
+  const api = createAIProviders({
+    env: { GEMINI_API_KEY: 'gemini-secret' },
+    fetchImpl: async () => { calls += 1; return response({}) },
+  })
+  await assert.rejects(api.geminiGenerateImage({ prompt: '   ' }), /اكتب وصفًا/)
+  assert.equal(calls, 0)
+})
+
 test('يستخدم fallback عند فشل Groq', async () => {
   const calls = []
   const api = createAIProviders({
