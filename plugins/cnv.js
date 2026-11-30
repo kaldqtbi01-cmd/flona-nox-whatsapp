@@ -333,8 +333,8 @@ let handler = async (m, { conn, text, usedPrefix, command }) => {
 }
 
 handler.before = before
-handler.help = ['يوتيوب <رابط>']
+handler.help = ['cnv <رابط>']
 handler.tags = ['downloader']
-handler.command = /^(يوتيوب|yt|cnv|cnvdown)$/i
+handler.command = /^(cnv|cnvdown)$/i
 
 export default handler
