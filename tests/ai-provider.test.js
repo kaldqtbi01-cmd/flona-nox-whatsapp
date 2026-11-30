@@ -224,3 +224,16 @@ test('يعطي تعليمات واضحة إذا لم يُضبط مفتاح Gemin
   const api = createAIProviders({ env: {}, fetchImpl: async () => response({}) })
   await assert.rejects(api.geminiGenerateImage({ prompt: 'صورة' }), /لم يتم ضبط GEMINI_API_KEY/)
 })
+
+test('يفسر 429 على أنه حد استخدام أو سعة مؤقتة لا خطأ مفتاح', async () => {
+  const api = createAIProviders({
+    env: { GEMINI_API_KEY: 'gemini-secret' },
+    fetchImpl: async () => response({ error: { status: 'RESOURCE_EXHAUSTED' } }, 429),
+  })
+  await assert.rejects(api.geminiGenerateImage({ prompt: 'صورة' }), error => {
+    assert.match(error.message, /HTTP 429/)
+    assert.match(error.message, /حد الاستخدام أو السعة المؤقتة/)
+    assert.doesNotMatch(error.message, /gemini-secret/)
+    return true
+  })
+})

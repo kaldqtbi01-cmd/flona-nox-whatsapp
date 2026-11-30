@@ -37,9 +37,12 @@ const handler = async (m, { conn, text = '', usedPrefix = '.', command = 'نان
     }, { quoted: m })
   } catch (error) {
     const detail = String(error?.message || 'خطأ غير معروف').replace(/[\r\n]+/g, ' ').slice(0, 180)
+    const advice = /HTTP 429/.test(detail)
+      ? 'راجع حدود الاستخدام والحصة لمشروع Gemini في Google AI Studio، ثم أعد المحاولة بعد دقيقة.'
+      : 'تأكّد من إعداد GEMINI_API_KEY وتوفّر الحصة لدى Google AI Studio.'
     console.error('[Nano Banana]', detail)
     await conn.sendMessage(m.chat, {
-      text: `تعذّر إنشاء الصورة. ${detail}\nتأكّد من صلاحية GEMINI_API_KEY وتوفّر الحصة لدى Google AI Studio.`,
+      text: `تعذّر إنشاء الصورة. ${detail}\n${advice}`,
     }, { quoted: m })
   }
 }

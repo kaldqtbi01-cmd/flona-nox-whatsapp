@@ -62,6 +62,20 @@ test('أمر Nano Banana يرفض الأوصاف الطويلة قبل استد�
   assert.match(sent[0].text, /1500 حرف/)
 })
 
+test('أمر Nano Banana يوجه إلى الحصة عند HTTP 429', async () => {
+  const sent = []
+  const conn = { sendMessage: async (_chat, payload) => { sent.push(payload) } }
+
+  await handler({ chat: 'group@g.us' }, {
+    conn,
+    text: 'قطة',
+    nanoBananaGenerateImage: async () => { throw new Error('Gemini غير متاح (HTTP 429): حد مؤقت') },
+  })
+
+  assert.match(sent[1].text, /حدود الاستخدام والحصة/)
+  assert.doesNotMatch(sent[1].text, /تأكّد من إعداد GEMINI_API_KEY/)
+})
+
 test('يسجل أمر نانو وأسماءه البديلة في معالج الإضافات', () => {
   for (const command of ['نانو', 'نانو_بنانا', 'نانوبنانا', 'nano', 'nanobanana']) {
     assert.equal(handler.command.test(command), true)
