@@ -30,10 +30,11 @@ test('yt-dlp search downloads a YouTube video locally and cleans up', async () =
   })
   assert.equal(result.title, 'Fairuz song')
   assert.equal(result.mimetype, 'video/mp4')
+  assert.equal(result.extension, 'mp4')
   assert.equal(calls[0].args.at(-1), 'ytsearch5:Fairuz')
   assert.ok(calls[0].args.includes('--flat-playlist'))
   assert.ok(calls[1].args.includes('https://www.youtube.com/watch?v=abcdefghijk'))
-  assert.ok(calls[1].args.includes('bestvideo[height<=240][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=240]+bestaudio/best[height<=240][ext=mp4]/best[height<=240]/best'))
+  assert.ok(calls[1].args.includes('bestvideo[height<=240][vcodec^=avc1][ext=mp4]+bestaudio[acodec^=mp4a][ext=m4a]/best[height<=240][vcodec^=avc1][acodec^=mp4a][ext=mp4]'))
   assert.ok(calls[1].args.includes('--merge-output-format'))
   await access(result.filePath)
   await result.cleanup()
@@ -178,24 +179,43 @@ test('quality menu accepts common YouTube link formats and strips tracking param
 })
 
 test('video quality can be raised to 720p while rejecting unsupported heights', async () => {
+  const previousFfmpeg = process.env.FFMPEG_PATH
+  process.env.FFMPEG_PATH = '/verified/ffmpeg'
   const calls = []
-  const result = await downloadYoutubeBySearch('https://youtu.be/abcdefghijk', {
-    maxHeight: 720,
-    ensureBinary: async () => '/verified/yt-dlp',
-    runCommand: async (_binary, args) => {
-      calls.push(args)
-      await writeMockMedia(args)
-      return { stdout: '' }
-    },
-  })
-  assert.ok(calls[0].includes('bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720][ext=mp4]/best[height<=720]/best'))
-  await result.cleanup()
+  try {
+    const result = await downloadYoutubeBySearch('https://youtu.be/abcdefghijk', {
+      maxHeight: 720,
+      ensureBinary: async () => '/verified/yt-dlp',
+      runCommand: async (_binary, args) => {
+        calls.push(args)
+        await writeMockMedia(args)
+        return { stdout: '' }
+      },
+    })
+    assert.ok(calls[0].includes('bestvideo[height<=720][vcodec^=avc1][ext=mp4]+bestaudio[acodec^=mp4a][ext=m4a]/best[height<=720][vcodec^=avc1][acodec^=mp4a][ext=mp4]'))
+    assert.ok(calls[0].includes('--postprocessor-args'))
+    assert.ok(calls[0].includes('Merger+ffmpeg_o:-movflags +faststart'))
+    await result.cleanup()
+  } finally {
+    if (previousFfmpeg === undefined) delete process.env.FFMPEG_PATH
+    else process.env.FFMPEG_PATH = previousFfmpeg
+  }
 
   await assert.rejects(downloadYoutubeBySearch('https://youtu.be/abcdefghijk', {
     maxHeight: 1080,
     ensureBinary: async () => '/verified/yt-dlp',
     runCommand: async () => ({ stdout: '' }),
   }), /الجودة غير مدعومة/)
+})
+
+test('video download refuses to label a non-MP4 output as WhatsApp video', async () => {
+  await assert.rejects(downloadYoutubeBySearch('https://youtu.be/abcdefghijk', {
+    ensureBinary: async () => '/verified/yt-dlp',
+    runCommand: async (_binary, args) => {
+      await writeMockMedia(args, 'webm')
+      return { stdout: '' }
+    },
+  }), /MP4 متوافقًا/)
 })
 
 test('yt-dlp search rejects invalid queries, non-YouTube results, and overlong videos', async () => {
