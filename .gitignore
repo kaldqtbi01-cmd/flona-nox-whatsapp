@@ -11,5 +11,6 @@ data/whatsapp-status.json
 tmp/
 # Runtime data — keep the VPS copy, never commit user/chat records
 database.json
+data/luka-group-memory.sqlite*
 yt-dlp
 yt-dlp.exe

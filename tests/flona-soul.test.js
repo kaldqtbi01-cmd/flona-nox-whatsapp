@@ -110,6 +110,13 @@ test('ذاكرة المجموعة تمنع الأسرار وتدعم المسح'
   assert.deepEqual(getSoulMemory(chat, 1001), [])
 })
 
+test('أرشيف رسائل المجموعة مغلق افتراضيًا حتى يفعّله أدمن المجموعة', () => {
+  const chat = {}
+  assert.equal(getSoulSettings(chat).groupHistoryEnabled, false)
+  chat.soulAI.groupHistoryEnabled = true
+  assert.equal(getSoulSettings(chat).groupHistoryEnabled, true)
+})
+
 test('حد لوكا موحد لكل مجموعة: 17 رسالة خلال 60 ثانية مع ترحيل الإعدادات القديمة', () => {
   const firstGroup = { soulAI: { requests: { windowMs: 60_000, max: 12 }, enabled: true } }
   const secondGroup = {}

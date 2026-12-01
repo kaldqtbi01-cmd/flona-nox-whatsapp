@@ -24,6 +24,7 @@ import {
   resolvePersonality,
   resolveResponseLength,
 } from '../lib/flona-soul-engine.js'
+import { appendGroupMessage, clearGroupMessages, countGroupMessages, searchGroupMessages } from '../lib/luka-group-memory.js'
 
 const CHAT_QUEUE = createChatQueue({ maxDepth: 20 })
 const RATE = new Map()
@@ -322,17 +323,49 @@ async function handleCommand(m, ctx) {
     return send(m, conn, '🛑 تم إطفاء لوكا بالكامل في هذه المجموعة')
   }
   if (cmd === 'مسح_ذاكرة_الذكاء') {
+    settings.groupHistoryEnabled = false
     clearSoulMemory(chat)
     await saveDb()
-    return send(m, conn, '🧹 تم مسح ذاكرة لوكا الخاصة بهذه المجموعة')
+    let erased
+    try {
+      erased = clearGroupMessages(m.chat)
+    } catch (error) {
+      console.error('[LUKA MEMORY CLEAR]', String(error?.message || error).slice(0, 200))
+      return send(m, conn, '⏸️ تم إيقاف حفظ الرسائل الجديدة ومسح الذاكرة المختصرة، لكن تعذر حذف أرشيف SQLite. لا تعيدي تفعيل الذاكرة قبل فحص سجل الخادم.')
+    }
+    return send(m, conn, `🧹 تم إيقاف أرشفة الرسائل ومسح ذاكرة لوكا لهذه المجموعة (${erased} رسالة مؤرشفة).`)
   }
   if (cmd === 'ذاكرة_الذكاء') {
+    const action = value.toLocaleLowerCase()
+    if (['تشغيل', 'تفعيل'].includes(action)) {
+      if (settings.groupHistoryEnabled) return send(m, conn, `أرشيف ذاكرة لوكا مفعّل بالفعل لهذه المجموعة (${countGroupMessages(m.chat)} رسالة).`)
+      settings.groupHistoryEnabled = true
+      await saveDb()
+      return send(m, conn, '📚 تم تفعيل ذاكرة لوكا النصية لهذه المجموعة. من الآن ستُحفظ الرسائل النصية الجديدة للرجوع إليها في ردودها؛ لا تُحفظ الصور أو الملفات، وتُستثنى الرسائل التي تبدو ككلمات مرور أو رموز تحقق. الحفظ مستمر حتى .ذاكرة_الذكاء إيقاف. لإيقافه ومسح ما حُفظ استخدموا .مسح_ذاكرة_الذكاء.')
+    }
+    if (['إيقاف', 'ايقاف', 'تعطيل'].includes(action)) {
+      settings.groupHistoryEnabled = false
+      await saveDb()
+      return send(m, conn, `⏸️ تم إيقاف أرشفة الرسائل الجديدة لهذه المجموعة. بقيت ${countGroupMessages(m.chat)} رسالة محفوظة؛ لمسحها استخدموا .مسح_ذاكرة_الذكاء.`)
+    }
+    const query = action.startsWith('بحث ') ? value.slice(4).trim() : ''
+    if (query) {
+      const results = searchGroupMessages(m.chat, query, 6)
+      if (!results.length) return send(m, conn, 'لم أجد رسائل محفوظة تطابق البحث في ذاكرة هذه المجموعة.')
+      const lines = results.map(item => {
+        const date = new Date(item.createdAt).toLocaleString('ar', { timeZone: 'Asia/Riyadh' })
+        return `• [${date}] ${item.senderName}: ${item.text}`
+      })
+      return send(m, conn, `🔎 نتائج ذاكرة المجموعة: ${lines.join(' | ')}`)
+    }
     const memory = getSoulMemory(chat)
     const names = listKnownMemberNames(chat, 20)
     const sections = []
+    sections.push(`📚 أرشيف الرسائل النصية: ${settings.groupHistoryEnabled ? 'مفعّل' : 'متوقف'} — ${countGroupMessages(m.chat)} رسالة محفوظة`)
     if (memory.length) sections.push(`🧠 ذكريات لوكا:\n${memory.map(item => `• ${item}`).join('\n')}`)
     if (names.length) sections.push(`👥 أسماء محفوظة في هذه المجموعة:\n${names.map(name => `• ${name}`).join('\n')}`)
-    return send(m, conn, sections.join('\n\n') || '🧠 لا توجد ذاكرة أو أسماء محفوظة لهذه المجموعة')
+    sections.push('الأوامر: .ذاكرة_الذكاء تشغيل | .ذاكرة_الذكاء إيقاف | .ذاكرة_الذكاء بحث <موضوع> | .مسح_ذاكرة_الذكاء')
+    return send(m, conn, sections.join('\n\n'))
   }
   if (cmd === 'حالة_الذكاء') {
     const providers = getActiveAIProviders().status()
@@ -393,7 +426,7 @@ handler.command = /^(شخصيات|شخصية|لهجة|مزاج|ايقاف_الذ
 handler.help = [
   'شخصيات', 'شخصية', 'لهجة', 'مزاج', 'حالة_الذكاء',
   'تشغيل_الذكاء', 'ايقاف_الذكاء', 'اطفاء_الذكاء', 'حذف_استثناءات_لوكا',
-  'ذاكرة_الذكاء', 'مسح_ذاكرة_الذكاء', 'سماح_لوكا', 'استثناء_لوكا',
+  'ذاكرة_الذكاء تشغيل/إيقاف/بحث', 'مسح_ذاكرة_الذكاء', 'سماح_لوكا', 'استثناء_لوكا',
 ]
 handler.tags = ['soul']
 handler.group = true
@@ -410,6 +443,24 @@ handler.before = async function (m, ctx = {}) {
 handler.all = async function (m, ctx = {}) {
   if (!m.isGroup || m.fromMe) return
   const text = m.text?.trim() || ''
+  if (text && !PREFIXES.test(text)) {
+    const chat = getChat(m)
+    const settings = getEffectiveSoulSettings(chat)
+    if (settings.groupHistoryEnabled) {
+      try {
+        appendGroupMessage({
+          groupId: m.chat,
+          messageId: m.key?.id,
+          senderName: m.pushName || 'عضو',
+          body: text,
+          createdAt: Date.now(),
+          fromMe: Boolean(m.fromMe),
+        })
+      } catch (error) {
+        console.error('[LUKA MEMORY]', String(error?.message || error).slice(0, 200))
+      }
+    }
+  }
   const mediaMessage = m.message?.imageMessage || m.message?.audioMessage || m.message?.stickerMessage
   if ((!text && !mediaMessage) || PREFIXES.test(text)) return
   const mediaRequest = parseLukaMediaRequest(text)
@@ -489,11 +540,20 @@ handler.all = async function (m, ctx = {}) {
         const mood = detectMood(text, settings)
         const personality = getActivePersonality(settings)
         const dialect = DIALECTS[settings.dialect] || DIALECTS.auto
+        const archivedContext = settings.groupHistoryEnabled
+          ? searchGroupMessages(m.chat, text, 6)
+            .filter(item => item.messageId !== m.key?.id)
+            .map(item => `[أرشيف ${new Date(item.createdAt).toLocaleString('ar', { timeZone: 'Asia/Riyadh' })} — ${item.senderName}]: ${item.text}`)
+            .join('\n')
+          : ''
+        const recentContext = [getRecentContext(chat), archivedContext]
+          .filter(Boolean)
+          .join('\n\n[رسائل سابقة محفوظة من أرشيف المجموعة]\n')
         const prompt = buildSoulPrompt({
           senderName,
           text,
           quotedText: quoted,
-          recentContext: getRecentContext(chat),
+          recentContext,
           knownMembers: listKnownMemberNames(chat, 50),
           personality: personality.style,
           dialect: dialect.instruction,
@@ -529,7 +589,19 @@ handler.all = async function (m, ctx = {}) {
         }
         const reply = String(result?.text || '').trim()
         if (!reply || isRepeatedReply(settings, reply)) return
-        await connection.sendMessage(m.chat, { text: reply }, { quoted: m })
+        const sentReply = await connection.sendMessage(m.chat, { text: reply }, { quoted: m })
+        if (settings.groupHistoryEnabled) {
+          try {
+            appendGroupMessage({
+              groupId: m.chat,
+              messageId: sentReply?.key?.id,
+              senderName: 'لوكا',
+              body: reply,
+            })
+          } catch (error) {
+            console.error('[LUKA MEMORY]', String(error?.message || error).slice(0, 200))
+          }
+        }
         const provider = result?.provider
         const model = result?.model || activeProviders.status()[provider]?.model
         lastProviderSuccess = { provider, model, at: Date.now() }
