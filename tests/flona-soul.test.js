@@ -220,6 +220,40 @@ test('بلوقن لوكا لا يرد على الرسالة العادية دا�
   delete global.db
 })
 
+test('لوكا تستخدم Gemini فقط ولا تستدعي Groq عند فشل Gemini', async () => {
+  const chatId = 'gemini-only@g.us'
+  global.db = { data: { chats: { [chatId]: { soulAI: { enabled: true } } } } }
+  let geminiCalls = 0
+  let groqCalls = 0
+  global.aiProviders = {
+    geminiGenerate: async () => { geminiCalls += 1; throw new Error('Gemini test failure') },
+    groqChat: async () => { groqCalls += 1; return { provider: 'groq', text: 'fallback' } },
+  }
+  const sent = []
+  const conn = {
+    user: { id: '999@s.whatsapp.net' },
+    sendMessage: async (_chat, payload) => { sent.push(payload.text) },
+  }
+  try {
+    await soulHandler.all.call(conn, {
+      isGroup: true,
+      fromMe: false,
+      chat: chatId,
+      sender: '111@s.whatsapp.net',
+      text: 'يا لوكا كيف حالك؟',
+      mentionedJid: ['999@s.whatsapp.net'],
+      pushName: 'عضو',
+      key: { id: 'gemini-only-test' },
+    })
+    assert.equal(geminiCalls, 1)
+    assert.equal(groqCalls, 0)
+    assert.match(sent.at(-1), /لم يُكمل الرد/)
+  } finally {
+    delete global.aiProviders
+    delete global.db
+  }
+})
+
 test('طلب وسائط واضح بلا منشن يشغّل خدمة YouTube ويرسل الوسيط', async () => {
   global.db = { data: { chats: { group1: { soulAI: { enabled: true } } } } }
   const sent = []
@@ -436,9 +470,9 @@ test('تغييرات الشخصية والمزاج واللهجة تنعكس ف�
   await soulHandler({ isGroup: true, chat: '333@g.us' }, { command: 'حالة_الذكاء', args: [], conn })
   assert.equal(global.db.data.chats['333@g.us'].soulAI.personality, 'comedian')
   assert.match(sent.at(-1), new RegExp(`النموذج المضبوط: ${aiProviders.status().gemini.model}`))
-  assert.match(sent.at(-1), /ترتيب المحاولة: Gemini أولًا ← Groq احتياطيًا/)
+  assert.match(sent.at(-1), /مزود الردود: Gemini فقط/)
   assert.match(sent.at(-1), /آخر مزود نجح مع لوكا: لا يوجد رد ناجح منذ آخر تشغيل للبوت/)
-  assert.match(sent.at(-1), /النماذج المضبوطة: Gemini=.*؛ Groq=/)
+  assert.match(sent.at(-1), /النماذج المضبوطة: Gemini=/)
   assert.doesNotMatch(sent.at(-1), /المزود الأساسي: Gemini Flash 3\.1/)
   assert.match(sent.at(-1), /كوميدية/)
   assert.match(sent.at(-1), /صنعانية/)

@@ -382,7 +382,7 @@ async function handleCommand(m, ctx) {
     const lastUsed = lastProviderSuccess
       ? `${lastProviderSuccess.provider || 'غير معروف'}${lastProviderSuccess.model ? ` (${lastProviderSuccess.model})` : ''} — ${new Date(lastProviderSuccess.at).toLocaleString('ar', { timeZone: 'Asia/Riyadh' })}`
       : 'لا يوجد رد ناجح منذ آخر تشغيل للبوت'
-    return send(m, conn, `🤖 FLONA SOUL AI — حالة لوكا\nحالة لوكا في هذه المجموعة: ${settings.enabled ? (settings.paused ? 'مجمّدة مؤقتًا' : 'مفعّلة') : 'متوقفة'}\nالتفاعل: ${settings.enabled && !settings.paused ? 'تستقبل رسائل لوكا' : 'لن ترد حاليًا'}\nالشخصية: ${personality.label}${settings.personality === 'auto' ? ' — تختار الأسلوب حسب سياق كل رسالة' : ''}\nوصف الأسلوب: ${personalityStyle || 'غير متوفر'}\nاللهجة العامة: ${dialect}${settings.dialect === 'auto' ? ' — تحاول مطابقة لهجة المرسل' : ''}\nالمزاج العام: ${mood}\nنطاق الشخصية والمزاج واللهجة: عام (إعداد مشترك بين المجموعات)\nالذاكرة: ${settings.memoryEnabled ? `مفعّلة (${memoryCount} ذكرى محفوظة)` : 'متوقفة'}\nتحليل الصور: ${settings.allowMedia ? 'مسموح' : 'متوقف'}\nالسماح للمستخدمين: ${Array.isArray(settings.allowUsers) ? `${settings.allowUsers.length} مستخدم محدد` : 'كل الأعضاء عدا المستثنين'}\nالمستثنون: ${settings.excludedUsers.length}\nمعدل الطلبات الداخلي: ${rateCount}/${rateMax} خلال ${Math.round(rateWindowMs / 1000)} ثانية في هذه المجموعة\nطابور لوكا لهذه المجموعة: ${queue.depth} طلب — الحد الأقصى 20\nترتيب المحاولة: Gemini أولًا ← Groq احتياطيًا\nالنماذج المضبوطة: Gemini=${providers.gemini.model || 'غير محدد'}؛ Groq=${providers.groq.model || 'غير محدد'}\n${providerStateLine('Gemini', providers.gemini)}\n${providerStateLine('Groq', providers.groq)}\nآخر مزود نجح مع لوكا: ${lastUsed}\nملاحظة: «المفتاح مضبوط» تعني وجوده في البيئة فقط ولا تثبت صلاحيته أو وجود حصة متاحة.`)
+    return send(m, conn, `🤖 FLONA SOUL AI — حالة لوكا\nحالة لوكا في هذه المجموعة: ${settings.enabled ? (settings.paused ? 'مجمّدة مؤقتًا' : 'مفعّلة') : 'متوقفة'}\nالتفاعل: ${settings.enabled && !settings.paused ? 'تستقبل رسائل لوكا' : 'لن ترد حاليًا'}\nالشخصية: ${personality.label}${settings.personality === 'auto' ? ' — تختار الأسلوب حسب سياق كل رسالة' : ''}\nوصف الأسلوب: ${personalityStyle || 'غير متوفر'}\nاللهجة العامة: ${dialect}${settings.dialect === 'auto' ? ' — تحاول مطابقة لهجة المرسل' : ''}\nالمزاج العام: ${mood}\nنطاق الشخصية والمزاج واللهجة: عام (إعداد مشترك بين المجموعات)\nالذاكرة: ${settings.memoryEnabled ? `مفعّلة (${memoryCount} ذكرى محفوظة)` : 'متوقفة'}\nتحليل الصور: ${settings.allowMedia ? 'مسموح' : 'متوقف'}\nالسماح للمستخدمين: ${Array.isArray(settings.allowUsers) ? `${settings.allowUsers.length} مستخدم محدد` : 'كل الأعضاء عدا المستثنين'}\nالمستثنون: ${settings.excludedUsers.length}\nمعدل الطلبات الداخلي: ${rateCount}/${rateMax} خلال ${Math.round(rateWindowMs / 1000)} ثانية في هذه المجموعة\nطابور لوكا لهذه المجموعة: ${queue.depth} طلب — الحد الأقصى 20\nمزود الردود: Gemini فقط\nالنماذج المضبوطة: Gemini=${providers.gemini.model || 'غير محدد'}\n${providerStateLine('Gemini', providers.gemini)}\nآخر مزود نجح مع لوكا: ${lastUsed}\nملاحظة: «المفتاح مضبوط» تعني وجوده في البيئة فقط ولا تثبت صلاحيته أو وجود حصة متاحة.`)
   }
   if (cmd === 'سماح_لوكا') {
     const jid = m.mentionedJid?.[0]
@@ -572,17 +572,7 @@ handler.all = async function (m, ctx = {}) {
         let result
         const activeProviders = getActiveAIProviders()
         const aiStartedAt = Date.now()
-        try {
-          result = await activeProviders.geminiGenerate({ contents: [{ role: 'user', parts }], systemInstruction, temperature: 0.65, maxTokens: 500, fastFailover: true })
-        } catch {
-          result = await activeProviders.groqChat({
-            messages: [{ role: 'system', content: systemInstruction }, { role: 'user', content: prompt }],
-            temperature: 0.65,
-            maxTokens: 500,
-            timeoutMs: 12_000,
-            retries: 0,
-          })
-        }
+        result = await activeProviders.geminiGenerate({ contents: [{ role: 'user', parts }], systemInstruction, temperature: 0.65, maxTokens: 500, fastFailover: true })
         const aiDurationMs = Date.now() - aiStartedAt
         if (queueWaitMs > 2_000 || aiDurationMs > 5_000) {
           console.warn(`[FLONA SOUL] slow response: queue=${queueWaitMs}ms ai=${aiDurationMs}ms provider=${result?.provider || 'unknown'}`)
@@ -613,12 +603,12 @@ handler.all = async function (m, ctx = {}) {
         const message = String(error?.message || '')
         if (!message.includes('429')) console.error('[FLONA SOUL]', message || error)
         const reason = /401|403|مفتاح غير مضبوط|مفتاح/i.test(message)
-          ? 'مفتاح Gemini أو Groq مرفوض/غير محمّل؛ راجع ملف .env ثم أعد تشغيل PM2.'
+          ? 'مفتاح Gemini مرفوض أو غير مضبوط؛ تحقق من GEMINI_API_KEY في ملف .env.'
           : /429|rate limit|حد الطلبات/i.test(message)
             ? 'تم بلوغ حد الطلبات لدى مزود الذكاء؛ جرّب بعد دقيقة.'
             : /404|model not found|نموذج/i.test(message)
               ? 'نموذج الذكاء غير متاح في المفتاح الحالي؛ راجع GEMINI_MODEL.'
-              : 'حدث عطل مؤقت في Gemini وGroq؛ راجع سجل PM2.'
+              : 'حدث عطل مؤقت في Gemini؛ تحقق من المفتاح والحصة ثم راجع سجل تشغيل البوت.'
         await connection.sendMessage(m.chat, {
           text: `⚠️ لوكا استلمت رسالتك، لكن مزود الذكاء لم يُكمل الرد.
 السبب المحتمل: ${reason}`
