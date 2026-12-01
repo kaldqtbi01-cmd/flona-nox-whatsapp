@@ -5,36 +5,35 @@ let handler = async (m, { conn, chat, isAdmin, isROwner, command }) => {
   if (!isAdmin && !isROwner) return m.reply('❌ للأدمن فقط')
 
   const isOn = /^(ضد_لينك|antilink)$/i.test(command)
-  const { setGlobalGroupProtection } = await import('../lib/group-protection.js')
-  setGlobalGroupProtection(global.db, { antiLink: isOn })
+  const { setGroupProtection } = await import('../lib/group-protection.js')
+  setGroupProtection(chat, { antiLink: isOn })
   await global.db?.write?.()
 
   await conn.sendMessage(m.chat, {
     text: isOn
-      ? `✅ تم تفعيل حماية الروابط في كل المجموعات\n\nسيتم حذف رابط مجموعة واتساب خارجي، والسماح برابط المجموعة الحالية. روابط القنوات لا تدخل ضمن هذا المنع.`
-      : '❌ تم إيقاف حماية الروابط في كل المجموعات',
+      ? '✅ تم تفعيل منع روابط المجموعات الخارجية في هذه المجموعة فقط. رابط المجموعة الحالية مسموح.'
+      : '❌ تم إيقاف منع الروابط في هذه المجموعة فقط',
   }, { quoted: m })
 }
 
 handler.all = async function (m, { chat, isAdmin, isROwner, isBotAdmin, isPrems }) {
   if (!m.isGroup || isAdmin || isROwner || isPrems || !m.text || !isBotAdmin) return
-  const { getGlobalGroupProtection } = await import('../lib/group-protection.js')
-  const protection = getGlobalGroupProtection(global.db)
+  const { getGroupProtection } = await import('../lib/group-protection.js')
+  const protection = getGroupProtection(chat || global.db?.data?.chats?.[m.chat])
   if (!protection.antiLink) return
 
-  const groupLinks = [...m.text.matchAll(/https?:\/\/chat\.whatsapp\.com\/([0-9A-Za-z_-]+)/gi)].map(match => match[0])
+  const groupLinks = [...m.text.matchAll(/(?:https?:\/\/)?chat\.whatsapp\.com\/([0-9A-Za-z_-]+)/gi)].map(match => match[0])
   if (!groupLinks.length) return
 
-  let ownLink = ''
-  try { ownLink = `https://chat.whatsapp.com/${await this.groupInviteCode(m.chat)}` } catch {}
-  if (groupLinks.every(link => ownLink && m.text.includes(ownLink))) return
+  let ownCode = ''
+  try { ownCode = await this.groupInviteCode(m.chat) } catch {}
+  const ownLink = ownCode ? `chat.whatsapp.com/${ownCode}` : ''
+  const hasExternalLink = groupLinks.some(link => link.replace(/^https?:\/\//i, '').toLowerCase() !== ownLink.toLowerCase())
+  if (!hasExternalLink) return
 
-  try {
-    await this.sendMessage(m.chat, { delete: m.key })
-  } catch {}
-
+  try { await this.sendMessage(m.chat, { delete: m.key }) } catch {}
   await this.sendMessage(m.chat, {
-    text: `🚫 تم حذف رسالة تضم رابط مجموعة واتساب أخرى.\n👤 العضو: @${m.sender.split('@')[0]}\n🔒 رابط مجموعتك الحالية فقط مسموح.`,
+    text: `🚫 تم حذف رابط مجموعة واتساب خارجية في هذه المجموعة.\n👤 العضو: @${m.sender.split('@')[0]}`,
     mentions: [m.sender],
   }, { quoted: m })
 }
